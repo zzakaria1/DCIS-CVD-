@@ -1,7 +1,7 @@
 
 /*************************************************************
 NAME: Intern.pca_clean
-DATE: Feb. 20th, 2024
+DATE: Feb. June 15th, 2025
 CREATED BY: Ziad Zakaria 
 PURPOSE: DCIS_CVD -- Analysis Dataset
 **************************************************************/
@@ -42,7 +42,7 @@ proc phreg data = dcis_cvd_dat plots=survival;
 	model pyt*overall_cvd(0) = race_ethnicity_new agedx1 yrdxcat1 surgcat1 rad1/risklimits ;
 	title1 "Model 2 - Multivariable-adjusted";
 run;
-*removed laterality on 02/13/24; 
+ 
 
 *2) Heart disease;
 proc freq data = dcis_cvd_dat; tables heart_disease*race_ethnicity_new/list missing;
