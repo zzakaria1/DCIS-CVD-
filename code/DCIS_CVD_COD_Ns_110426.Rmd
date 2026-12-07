@@ -1,0 +1,260 @@
+---
+title: "DCIS_CVD_COD_Ns_022326"
+output: word_document
+date: "2026-02-24"
+---
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+library("readxl")
+library(ggsurvfit)
+library(gtsummary)
+library(tidycmprsk)
+library(dplyr)
+library(survival)
+library(ggplot2)
+library(cowplot)
+library(patchwork)
+```
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+#reading excel file#
+dcis_cvd <- read_excel("C:\\Users\\zakariz1\\Downloads\\CVD\\dcis_cvd_cleaned_2024_07_01.xlsx")
+dcis_cvd[is.na(dcis_cvd)] = 0
+
+
+#Income
+dcis_cvd$recoded_income <- factor(dcis_cvd$recoded_income,
+                               levels = c(0,1,2,3,4),
+                               labels = c('$50,000 or Less', 
+                                          '$50,000-$59,999', 
+                                          '$60,000-$69,999', 
+                                          '$70,000-$74,999', 
+                                          '$75,000+'))
+#Urbanicity
+dcis_cvd$newrurality <- factor(dcis_cvd$newrurality,
+                               levels = c(0,1,2,3,4),
+                               labels = c("Counties in nonmetro, not adj", 
+                                          "Counties in nonmetro, pop adj", 
+                                          "Metro lt pop 250K", 
+                                          "Metro pop 250K-1M", 
+                                          "Metro pop >1M"))
+#Race/Ethnicity
+dcis_cvd$race_ethnicity_new <- factor(dcis_cvd$race_ethnicity_new,
+                               levels = c(0,1,2,3,4,5),
+                               labels = c(  'NH White',   
+                                            'Hispanic (All Races)',
+                                            'NH AI/AN',  
+                                            'NH Asian American',
+                                            'NH Native Hawaiian/Other Pacific Islander',
+                                            'NH Black' ))
+
+
+
+dcis_cvd <- 
+  dcis_cvd %>% 
+  mutate(
+    Overall_CVD = as.factor(Overall_CVD),
+    Alive = as.factor(Alive),
+    heart_disease = as.factor(heart_disease),
+    cerebrovascular_disease = as.factor(cerebrovascular_disease),
+    breast_cancer = as.factor(breast_cancer),
+    othermortality = as.factor(othermortality),
+    race_ethnicity_new = as.factor(race_ethnicity_new),
+    recoded_income = as.factor(recoded_income),
+    newrurality = as.factor(newrurality),
+    newincome = as.factor(newincome),
+    pyt_v2 = ifelse(pyt == 0, 0.000001, pyt),  #Replace pyt_v2 with 0.000001 if pyt equals 0
+    pyt12 = pyt + 1,#adding 12 months lag to pyt
+  )
+
+
+```
+
+
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+# #Creating overall cvd status competing risks
+# dcis_cvd$status_cvd <- ifelse(dcis_cvd$Alive == 1, 0,  # 0 = alive
+#                               ifelse(dcis_cvd$Overall_CVD == 1, 1,  # 1 = died from CVD
+#                                      ifelse(dcis_cvd$Alive == 0, 2, NA)))  # 2 = dead from other causes
+# 
+
+
+dcis_cvd$status_cvd <- factor(
+  ifelse(dcis_cvd$Alive == 1, "censored",
+         ifelse(dcis_cvd$Overall_CVD == 1, "CVD",
+                "Other")),
+  levels = c("censored", "CVD", "Other")
+)
+
+
+ci_cvd <- cuminc(Surv(pyt, status_cvd) ~ 1, data = dcis_cvd)
+
+table(dcis_cvd$status_cvd, useNA = "ifany")
+
+p1_cvd <- ggcuminc(ci_cvd, linewidth = 0.9) + 
+  xlim(c(0, 18)) +
+  ylim(c(0, 0.20)) +
+  labs(x = "Time since index date (years)") +
+  add_risktable(risktable_stats = "{n.risk} ({cum.event})")
+
+p1_cvd
+
+```
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+ci_df <- tidy(ci_cvd)
+
+cvd_5_10 <- ci_df %>%
+  filter(outcome == "CVD", time <= 10) %>%
+  group_by(outcome) %>%
+  summarise(
+    cif_5y       = round(estimate[max(which(time <= 5))], 4),
+    cif_5y_low   = round(conf.low[max(which(time <= 5))], 4),
+    cif_5y_high  = round(conf.high[max(which(time <= 5))], 4),
+    cif_10y      = round(estimate[max(which(time <= 10))], 4),
+    cif_10y_low  = round(conf.low[max(which(time <= 10))], 4),
+    cif_10y_high = round(conf.high[max(which(time <= 10))], 4)
+  )
+
+cvd_5_10
+
+```
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+#raceeth
+dcis_cvd_raceeth <- dcis_cvd %>%
+  filter(race_ethnicity_new != 'NH AI/AN')
+
+
+ci_cvd_raceeth <- cuminc(Surv(pyt, status_cvd) ~ race_ethnicity_new, data = dcis_cvd_raceeth)
+
+ci_df_raceeth <- tidy(ci_cvd_raceeth)
+
+cvd_5_10_raceeth <- ci_df_raceeth %>%
+  filter(outcome == "CVD", time <= 10) %>%
+  group_by(strata) %>%
+  summarise(
+    cif_5y       = round(estimate[max(which(time <= 5))], 4),
+    cif_5y_low   = round(conf.low[max(which(time <= 5))], 4),
+    cif_5y_high  = round(conf.high[max(which(time <= 5))], 4),
+    cif_10y      = round(estimate[max(which(time <= 10))], 4),
+    cif_10y_low  = round(conf.low[max(which(time <= 10))], 4),
+    cif_10y_high = round(conf.high[max(which(time <= 10))], 4)
+  )
+
+cvd_5_10_raceeth
+
+p1_cvd_raceeth <- ggcuminc(ci_cvd_raceeth, linewidth = 0.9) + 
+  xlim(c(0, 18)) +
+  ylim(c(0, 0.20)) +
+  labs(x = "Time since index date (years)") +
+  add_risktable(risktable_stats = "{n.risk} ({cum.event})")
+
+p1_cvd_raceeth
+
+
+
+```
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+#rurality
+ci_cvd_rural <- cuminc(Surv(pyt, status_cvd) ~ newrurality, data = dcis_cvd)
+
+
+ci_df_rural <- tidy(ci_cvd_rural)
+
+cvd_5_10_rural <- ci_df_rural %>%
+  filter(outcome == "CVD", time <= 10) %>%
+  group_by(strata) %>%
+  summarise(
+    cif_5y       = round(estimate[max(which(time <= 5))], 4),
+    cif_5y_low   = round(conf.low[max(which(time <= 5))], 4),
+    cif_5y_high  = round(conf.high[max(which(time <= 5))], 4),
+    cif_10y      = round(estimate[max(which(time <= 10))], 4),
+    cif_10y_low  = round(conf.low[max(which(time <= 10))], 4),
+    cif_10y_high = round(conf.high[max(which(time <= 10))], 4)
+  )
+
+
+p1_cvd_rural <- ggcuminc(ci_cvd_rural, linewidth = 0.9) + 
+  xlim(c(0, 18)) +
+  ylim(c(0, 0.20)) +
+  labs(x = "Time since index date (years)") +
+  add_risktable(risktable_stats = "{n.risk} ({cum.event})")
+
+p1_cvd_rural
+
+
+```
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSE}
+#socioeconomic 
+ci_cvd_income <- cuminc(Surv(pyt, status_cvd) ~ recoded_income, data = dcis_cvd)
+
+
+ci_df_income <- tidy(ci_cvd_income)
+
+cvd_5_10_income <- ci_df_income %>%
+  filter(outcome == "CVD", time <= 10) %>%
+  group_by(strata) %>%
+  summarise(
+    cif_5y       = round(estimate[max(which(time <= 5))], 4),
+    cif_5y_low   = round(conf.low[max(which(time <= 5))], 4),
+    cif_5y_high  = round(conf.high[max(which(time <= 5))], 4),
+    cif_10y      = round(estimate[max(which(time <= 10))], 4),
+    cif_10y_low  = round(conf.low[max(which(time <= 10))], 4),
+    cif_10y_high = round(conf.high[max(which(time <= 10))], 4)
+  )
+
+cvd_5_10_income
+
+p1_cvd_income <- ggcuminc(ci_cvd_income, linewidth = 0.9) + 
+  xlim(c(0, 18)) +
+  ylim(c(0, 0.20)) +
+  labs(x = "Time since index date (years)") +
+  add_risktable(risktable_stats = "{n.risk} ({cum.event})")
+
+p1_cvd_income
+
+
+```
+
+
+```{r message = FALSE, echo = FALSE, warning = FALSEE}
+dcis_cvd$Overall_CVD <- factor(dcis_cvd$Overall_CVD,
+                               levels = c(1,0),
+                               labels = c("Yes", 
+                                          "No"))
+dcis_cvd$breast_cancer <- factor(dcis_cvd$breast_cancer,
+                               levels = c(1,0),
+                               labels = c("Yes", 
+                                          "No"))
+
+dcis_cvd$othermortality <- factor(dcis_cvd$othermortality,
+                               levels = c(1,0),
+                               labels = c("Yes", 
+                                          "No"))
+
+bc_table <- tbl_summary(dcis_cvd,
+    include = c(Overall_CVD, breast_cancer, othermortality),
+    type = everything() ~ "categorical",
+    label = list(Overall_CVD ~ "Cardiovascular Disease", breast_cancer ~ "Breast Cancer", othermortality ~ "Other Cancer"),
+    digits = ~ c(0, 1),
+    missing = "no"
+  ) |>
+  modify_header(
+    all_stat_cols() ~ "**{level}**\nN = {n} ({style_percent(p)})"
+  ) |>
+  bold_labels()
+
+bc_table
+```
+

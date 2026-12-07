@@ -1,0 +1,266 @@
+---
+title: "DCIS_CVD_Table1_Ns"
+output:
+  word_document: default
+  html_document: default
+date: "`r Sys.Date()`"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+library("readxl")
+library(gtsummary)
+library(dplyr)
+library(survival)
+library(ggplot2)
+library(gt)
+
+#reading excel file#
+dcis_cvd <- read_excel("C:\\Users\\zakariz1\\Downloads\\CVD\\dcis_cvd_cleaned_2024_07_01.xlsx")
+dcis_cvd[is.na(dcis_cvd)] = 0
+
+dcis_cvd_dat2 <- dcis_cvd %>%
+  mutate(cvd_non_cvd = case_when(
+    Alive == 0 & Overall_CVD == 1 ~ "CVD Death",
+    Alive == 0  ~ "non-CVD Death",
+    Alive == 1 ~ "Alive"
+  ))
+
+
+dcis_cvd_dat2 <- 
+  dcis_cvd_dat2 %>% 
+  mutate(
+    Overall_CVD = as.factor(Overall_CVD),
+    heart_disease = as.factor(heart_disease),
+    cerebrovascular_disease = as.factor(cerebrovascular_disease),
+    breast_cancer = as.factor(breast_cancer),
+    othermortality = as.factor(othermortality),
+    race_ethnicity_new = as.factor(race_ethnicity_new),
+    recoded_income = as.factor(recoded_income),
+    newrurality = as.factor(newrurality),
+    newincome = as.factor(newincome),
+    pyt_v2 = ifelse(pyt == 0, 0.000001, pyt),  #Replace pyt_v2 with 0.000001 if pyt equals 0
+    pyt12 = pyt_v2 + 1,#adding 12 months lag to pyt
+    
+  )
+```
+
+Comment 4
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+table(dcis_cvd_dat2$her1, dcis_cvd_dat2$yrdx1, useNA = "ifany")
+```
+
+
+Comment 6
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+
+table(dcis_cvd_dat2$reasonforexit, useNA = "always")
+
+invasive_cancers <- c(
+  "Acute Lymphocytic Leukemia",
+  "Acute Monocytic Leukemia",
+  "Acute Myeloid Leukemia",
+  "Aleukemic, Subleukemic and NOS",
+  "Anus, Anal Canal and Anorectum",
+  "Bones and Joints",
+  "Brain and Other Nervous System",
+  "Breast",
+  "Cervix Uteri",
+  "Chronic Lymphocytic Leukemia",
+  "Chronic Myeloid Leukemia",
+  "Colon excluding Rectum",
+  "Corpus Uteri",
+  "Esophagus",
+  "Eye and Orbit",
+  "Gallbladder",
+  "Gum and Other Mouth",
+  "Hodgkin Lymphoma",
+  "Intrahepatic Bile Duct",
+  "Kidney and Renal Pelvis",
+  "Larynx",
+  "Liver",
+  "Lung and Bronchus",
+  "Melanoma of the Skin",
+  "Miscellaneous Malignant Cancer",
+  "Myeloma",
+  "Nasopharynx",
+  "Non-Hodgkin Lymphoma",
+  "Nose, Nasal Cavity and Middle Ear",
+  "Oropharynx",
+  "Other Acute Leukemia",
+  "Other Biliary",
+  "Other Digestive Organs",
+  "Other Endocrine including Thymus",
+  "Other Female Genital Organs",
+  "Other Lymphocytic Leukemia",
+  "Other Myeloid/Monocytic Leukemia",
+  "Other Oral Cavity and Pharynx",
+  "Other Urinary Organs",
+  "Ovary",
+  "Pancreas",
+  "Peritoneum, Omentum and Mesentery",
+  "Pleura",
+  "Prostate",
+  "Rectum and Rectosigmoid Junction",
+  "Retroperitoneum",
+  "Salivary Gland",
+  "Small Intestine",
+  "Soft Tissue including Heart",
+  "Stomach",
+  "Thyroid",
+  "Tongue",
+  "Tonsil",
+  "Trachea, Mediastinum and Other Respiratory Or",
+  "Ureter",
+  "Urinary Bladder",
+  "Uterus, NOS",
+  "Vagina",
+  "Vulva"
+)
+
+sum(dcis_cvd_dat2$reasonforexit == "Early Exit Point" & dcis_cvd_dat2$cod %in% invasive_cancers, na.rm = TRUE)
+
+exit_counts <- table(dcis_cvd_dat2$reasonforexit, useNA = "always")
+print(exit_counts)
+
+early_exit_invasive <- sum(
+  dcis_cvd_dat2$reasonforexit == "Early Exit Point" &
+    dcis_cvd_dat2$cod %in% invasive_cancers,
+  na.rm = TRUE
+)
+
+early_exit_noninvasive <- sum(
+  dcis_cvd_dat2$reasonforexit == "Early Exit Point" &
+    !is.na(dcis_cvd_dat2$cod) &
+    !(dcis_cvd_dat2$cod %in% invasive_cancers),
+  na.rm = TRUE
+)
+
+cat("Early exits due to invasive cancer:", early_exit_invasive, "\n")
+cat("Early exits due to other/non-invasive causes:", early_exit_noninvasive, "\n")
+
+```
+
+
+
+Comment 7 - CVD table by rurality, income, race
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+tbl_cvd_rurality <- dcis_cvd_dat2 %>% 
+  select(cvd_non_cvd, ruralurbancontinuumcode) %>%
+  tbl_summary(by=cvd_non_cvd, label = list(ruralurbancontinuumcode ~ "Rruality"), 
+                                 type = list(ruralurbancontinuumcode ~ "categorical"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,1), 
+                                            all_continuous() ~ 1))%>% 
+  modify_header(
+    all_stat_cols() ~ "**{level}**  \nN = {n} ({style_percent(p)}%)"
+  ) %>%
+                              bold_labels()
+
+tbl_cvd_rurality
+
+
+tbl_cvd_income <- dcis_cvd_dat2 %>% 
+  select(cvd_non_cvd, medianhouseholdincomeinflationad) %>%
+  tbl_summary(by=cvd_non_cvd, label = list(medianhouseholdincomeinflationad ~ "Median Household Income"), 
+                                 type = list(medianhouseholdincomeinflationad ~ "categorical"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,1), 
+                                            all_continuous() ~ 1))%>% 
+                          modify_header(
+                            all_stat_cols() ~ "**{level}**  \nN = {n} ({style_percent(p)}%)"
+                          ) %>%
+                              bold_labels()
+
+tbl_cvd_income
+
+tbl_cvd_raceeth <- dcis_cvd_dat2 %>% 
+  select(cvd_non_cvd, raceeth) %>%
+  tbl_summary(by=cvd_non_cvd, label = list(raceeth ~ "Race, Ethnicity"), 
+                                 type = list(raceeth ~ "categorical"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,1), 
+                                            all_continuous() ~ 1))%>% 
+  modify_header(
+    all_stat_cols() ~ "**{level}**  \nN = {n} ({style_percent(p)}%)"
+  ) %>%
+                              bold_labels()
+
+tbl_cvd_raceeth
+```
+
+
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+pyt_summary <- bind_rows(
+  dcis_cvd_dat2 %>%
+    group_by(level = ruralurbancontinuumcode) %>%
+    summarise(
+      Mean = mean(pyt, na.rm = TRUE),
+      SD = sd(pyt, na.rm = TRUE),
+      Median = median(pyt, na.rm = TRUE),
+      IQR = IQR(pyt, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    mutate(Variable = "Rurality"),
+
+  dcis_cvd_dat2 %>%
+    group_by(level = medianhouseholdincomeinflationad) %>%
+    summarise(
+      Mean = mean(pyt, na.rm = TRUE),
+      SD = sd(pyt, na.rm = TRUE),
+      Median = median(pyt, na.rm = TRUE),
+      IQR = IQR(pyt, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    mutate(Variable = "Median Household Income"),
+
+  dcis_cvd_dat2 %>%
+    group_by(level = raceeth) %>%
+    summarise(
+      Mean = mean(pyt, na.rm = TRUE),
+      SD = sd(pyt, na.rm = TRUE),
+      Median = median(pyt, na.rm = TRUE),
+      IQR = IQR(pyt, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    mutate(Variable = "Race, Ethnicity")
+) %>%
+  select(Variable, level, Mean, SD, Median, IQR)
+
+pyt_summary %>%
+  gt(groupname_col = "Variable") %>%
+  cols_label(
+    level = "Category"
+  ) %>%
+  fmt_number(
+    columns = c(Mean, SD, Median, IQR),
+    decimals = 1
+  ) %>%
+  tab_header(
+    title = "Person-Year"
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = c(Mean, SD, Median, IQR)
+  ) %>%
+  cols_align(
+    align = "left",
+    columns = c(level)
+  )
+```
+
+Comment 9
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+dcis_cvd_dat2 %>%
+  group_by(Overall_CVD) %>%
+  summarise(
+    median_fu = median(pyt, na.rm = TRUE),
+    min_fu = min(pyt, na.rm = TRUE),
+    max_fu = max(pyt, na.rm = TRUE)
+  )
+
+```
+

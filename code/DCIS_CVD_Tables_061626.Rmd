@@ -1,0 +1,300 @@
+---
+title: "DCIS CVD R Tables Outputs"
+output:
+  word_document: default
+  html_document: default
+date: "`r Sys.Date()`"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+library("readxl")
+library(gtsummary)
+library(dplyr)
+library(survival)
+library(ggplot2)
+
+
+#reading excel file#
+dcis_cvd <- read_excel("C:\\Users\\zakariz1\\Downloads\\CVD\\dcis_cvd_cleaned_2024_07_01.xlsx")
+dcis_cvd[is.na(dcis_cvd)] = 0
+
+
+dcis_cvd$race_ethnicity_new <- factor(dcis_cvd$race_ethnicity_new,
+                                  levels = c(0,1,2,3,4,5),
+                                  labels = c('NH White',   
+                                             'Hispanic (All Races)',
+                                             'NH AI/AN',  
+                                             'NH Asian American',
+                                             'NH Native Hawaiian/Other Pacific Islander',
+                                             'NH Black'))
+
+dcis_cvd$recoded_income <- factor(dcis_cvd$recoded_income,
+                               levels = c(0,1,2,3,4),
+                               labels = c("<$50,000", 
+                                          "$50,000 to $59,999", 
+                                          "$60,000 to $69,999", 
+                                          "$70,000 to $74,999",
+                                          "≥$75,000"))
+
+dcis_cvd$newrurality <- factor(dcis_cvd$newrurality,
+                               levels = c(0,1,2,3,4),
+                               labels = c("Rural, not adjacent to metropolitan",
+                                          "Rural, adjacent to metropolitan",
+                                          "Urban, < 250,000 residents",
+                                          "Urban, 250,000 to 1 million residents",
+                                          "Urban, > 1 million residents"))
+
+dcis_cvd$agedxcat1 <- factor(dcis_cvd$agedxcat1,
+                               levels = c(0,1,2,3,4),
+                               labels = c("<40", "40-49","50-59", "60-69","70+"))
+
+
+dcis_cvd$her2_model <- ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$her1 == "Positive", "Positive",
+                          ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$her1 == "Negative", "Negative",
+                            ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$her1 == "Borderline/Unknown", "Borderline/Unknown", NA)))
+
+
+dcis_cvd$subtype1_model <- ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$subtype1 == "HR-/HER2- (Triple Negativ", "HR-/HER2- (Triple Negative)",
+                          ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$subtype1 == "HR-/HER2+ (HER2 enriched)", "HR-/HER2+ (HER2 Positive) ",
+                            ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$subtype1 == "HR+/HER2- (Luminal A)", "HR+/HER2- (Luminal A)",
+                                  ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$subtype1 == "HR+/HER2+ (Luminal B)", "HR+/HER2+ (Luminal B)",
+                                       ifelse(dcis_cvd$yrdx1 >= 2010 & dcis_cvd$subtype1 == "Unknown", "Unknown",  NA)))))
+
+
+
+
+dcis_cvd <- 
+  dcis_cvd %>% 
+  mutate(
+    Overall_CVD = as.factor(Overall_CVD),
+    heart_disease = as.factor(heart_disease),
+    cerebrovascular_disease = as.factor(cerebrovascular_disease),
+    breast_cancer = as.factor(breast_cancer),
+    othermortality = as.factor(othermortality),
+    race_ethnicity_new = as.factor(race_ethnicity_new),
+    recoded_income = as.factor(recoded_income),
+    newrurality = as.factor(newrurality),
+    newincome = as.factor(newincome),
+    pyt_v2 = ifelse(pyt == 0, 0.000001, pyt),  #Replace pyt_v2 with 0.000001 if pyt equals 0
+    pyt12 = pyt_v2 + 1,#adding 12 months lag to pyt
+    
+  )
+
+
+```
+
+Table 1
+
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+
+dat1 <- dcis_cvd %>% select(race_ethnicity_new, yrdx1, yrdxcat1, agedx1, agedxcat1, recoded_income, newrurality, er1, her2_model, subtype1_model, right_left_radio, surgcat1)
+
+table1 <- dat1 %>% tbl_summary(label = list(race_ethnicity_new ~ "Race/Ethnicity", yrdxcat1~ "Year of Diagnosis", agedxcat1 ~ "Age at Breast Cancer Diagnosis", recoded_income ~ "Median Household Income", newrurality ~ "Rurality", er1 ~ "Estrogen Receptor Status", her2_model ~ "HER2 Status, 2010+", subtype1_model ~"Breast Cancer Subtype, 2010+", right_left_radio ~ "Radiotherapy Receipt", surgcat1 ~ "Surgery Type"), 
+                                 type = list(yrdxcat1 ~ "categorical",
+                                             agedxcat1 ~ "categorical", 
+                                             recoded_income ~ "categorical", 
+                                             newrurality ~ "categorical", 
+                                             race_ethnicity_new ~ "categorical",
+                                             er1 ~ "categorical",
+                                             her2_model ~ "categorical",
+                                             subtype1_model ~ "categorical", 
+                                             right_left_radio ~ "categorical",
+                                             surgcat1 ~ "categorical",
+                                             yrdx1 ~ "continuous", 
+                                             agedx1 ~ "continuous"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,2), 
+                                            all_continuous() ~ 2))%>% 
+                              bold_labels()
+table1
+
+
+```
+
+\newpage
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+######## Cox Models #####
+dcis_cvd <- dcis_cvd %>%
+  mutate(rural_income_group = case_when(
+    cat_rural == 1 & newincome == 0 ~ "Rural <50K",
+    cat_rural == 1 & newincome == 1 ~ "Rural ≥50K",
+    cat_rural == 0 & newincome == 0 ~ "Urban <50K",
+    cat_rural == 0 & newincome == 1 ~ "Urban ≥50K"
+  )) %>%
+  mutate(rural_income_group = factor(rural_income_group, levels = c("Urban ≥50K", "Urban <50K", "Rural ≥50K", "Rural <50K"))) # Setting reference
+
+dcis_cvd <- dcis_cvd %>%
+     mutate(
+         fg_status = case_when(
+             cod == "Diseases of Heart (I00-I09,I11,I13,I20-I51)" ~ 1,
+             cod == "Alive" ~ 0,
+             TRUE ~ 2
+         )
+     )
+
+ library(cmprsk)
+ 
+ fg_model <- crr(
+     ftime = dcis_cvd$pyt,
+     fstatus = dcis_cvd$fg_status,
+     cov1 = model.matrix(~ rural_income_group + agedx1 + yrdxcat1 + surgcat1 + rad1 + race_ethnicity_new,
+                        data = dcis_cvd)[, -1]
+     )
+
+summary(fg_model)
+
+#Overall CVD 
+dcis_cvd$Overall_CVD <- as.numeric(as.character(dcis_cvd$Overall_CVD))  # Convert to numeric
+
+cox_cvd_rural1 <- coxph(Surv(pyt12, Overall_CVD) ~ rural_income_group + agedx1 + yrdxcat1 + surgcat1 + rad1 + race_ethnicity_new, data = dcis_cvd)
+
+
+cvd_n_tbl <- dcis_cvd %>%
+  select(rural_income_group, Overall_CVD) %>%
+  tbl_summary(by = Overall_CVD, percent = "row", label = list(rural_income_group ~ "Cardiovascular Disease"))
+ 
+cvd_comb_model_tbl <- cox_cvd_rural1 %>% 
+  tbl_regression(exp = TRUE, include = rural_income_group, label=list(rural_income_group ~ "Cardiovascular Disease"))%>%
+  add_significance_stars(hide_ci = FALSE, hide_se = TRUE)
+
+
+cvd_tbl <- tbl_merge(tbls = list(cvd_n_tbl, cvd_comb_model_tbl ))
+
+cvd_tbl
+
+```
+
+\newpage
+
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+# Heart Disease
+dcis_cvd$heart_disease <- as.numeric(as.character(dcis_cvd$heart_disease))
+
+#Run model
+cox_hd_rural <- coxph(Surv(pyt12, heart_disease) ~ rural_income_group + agedx1 + yrdxcat1 + surgcat1 + rad1 + race_ethnicity_new, data = dcis_cvd)
+
+
+hd_n_tbl <- dcis_cvd %>%
+  select(rural_income_group, heart_disease) %>%
+  tbl_summary(by = heart_disease, percent = "row", label = list(rural_income_group ~ "Heart Disease"))
+ 
+hd_comb_model_tbl <- cox_hd_rural %>% 
+  tbl_regression(exp = TRUE, include = rural_income_group, label=list(rural_income_group ~ "Heart Disease"))%>%
+  add_significance_stars(hide_ci = FALSE, hide_se = TRUE)
+
+
+hd_tbl <- tbl_merge(tbls = list(hd_n_tbl, hd_comb_model_tbl))
+
+hd_tbl
+
+```
+
+\newpage
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+
+dcis_cvd$cerebrovascular_disease <- as.numeric(as.character(dcis_cvd$cerebrovascular_disease))  # Convert to numeric
+
+cox_crvd_rural <- coxph(Surv(pyt, cerebrovascular_disease) ~ rural_income_group + agedx1 + yrdxcat1 + surgcat1 + rad1 + race_ethnicity_new, data = dcis_cvd)
+
+
+crvd_n_tbl <- dcis_cvd %>%
+  select(rural_income_group, cerebrovascular_disease) %>%
+  tbl_summary(by = cerebrovascular_disease, percent = "row", label = list(rural_income_group ~ "Heart Disease"))
+ 
+crvd_comb_model_tbl <- cox_crvd_rural %>% 
+  tbl_regression(exp = TRUE, include = rural_income_group, label=list(rural_income_group ~ "Heart Disease"))%>%
+  add_significance_stars(hide_ci = FALSE, hide_se = TRUE)
+
+
+crvd_tbl <- tbl_merge(tbls = list(crvd_n_tbl, crvd_comb_model_tbl))
+
+crvd_tbl
+
+
+```
+
+\newpage
+
+Table 1 by income 
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+
+table_income <- dat1 %>% tbl_summary( by=recoded_income, label = list(yrdxcat1~ "Year of Diagnosis", agedxcat1 ~ "Age at Breast Cancer Diagnosis", newrurality ~ "Rurality", race_ethnicity_new ~ "Race/Ethnicity", er1 ~ "Estrogen Receptor Status", her2_model ~ "HER2 Status, 2010+", subtype1_model ~"Breast Cancer Subtype, 2010+", right_left_radio ~ "Radiotherapy Receipt", surgcat1 ~ "Surgery Type"), 
+                                 type = list(yrdxcat1 ~ "categorical",
+                                             agedxcat1 ~ "categorical", 
+                                             newrurality ~ "categorical", 
+                                             race_ethnicity_new ~ "categorical",
+                                             er1 ~ "categorical",
+                                             her2_model ~ "categorical",
+                                             subtype1_model ~ "categorical", 
+                                             right_left_radio ~ "categorical",
+                                             surgcat1 ~ "categorical",
+                                             yrdx1 ~ "continuous", 
+                                             agedx1 ~ "continuous"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,1), 
+                                            all_continuous() ~ 1))%>% 
+                              bold_labels()
+table_income
+
+
+```
+
+\newpage
+Table by Rurality 
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+
+table_rurality <- dat1 %>% tbl_summary( by=newrurality, label = list(yrdxcat1~ "Year of Diagnosis", agedxcat1 ~ "Age at Breast Cancer Diagnosis", recoded_income ~ "Median Household Income", race_ethnicity_new ~ "Race/Ethnicity", er1 ~ "Estrogen Receptor Status", her2_model ~ "HER2 Status, 2010+", subtype1_model ~"Breast Cancer Subtype, 2010+", right_left_radio ~ "Radiotherapy Receipt", surgcat1 ~ "Surgery Type"), 
+                                 type = list(yrdxcat1 ~ "categorical",
+                                             agedxcat1 ~ "categorical", 
+                                             recoded_income ~ "categorical", 
+                                             race_ethnicity_new ~ "categorical",
+                                             er1 ~ "categorical",
+                                             her2_model ~ "categorical",
+                                             subtype1_model ~ "categorical", 
+                                             right_left_radio ~ "categorical",
+                                             surgcat1 ~ "categorical",
+                                             yrdx1 ~ "continuous", 
+                                             agedx1 ~ "continuous"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,1), 
+                                            all_continuous() ~ 1))%>% 
+                              bold_labels()
+
+table_rurality
+
+
+```
+
+\newpage
+Table by Race
+```{r, warning=FALSE, echo = FALSE, message = FALSE}
+table_race <- dat1 %>% tbl_summary( by=race_ethnicity_new, label = list(yrdxcat1~ "Year of Diagnosis", agedxcat1 ~ "Age at Breast Cancer Diagnosis", recoded_income ~ "Median Household Income", newrurality ~ "Rurality", er1 ~ "Estrogen Receptor Status", her2_model ~ "HER2 Status, 2010+", subtype1_model ~ "Breast Cancer Subtype, 2010+", right_left_radio ~ "Radiotherapy Receipt", surgcat1 ~ "Surgery Type"), 
+                                 type = list(yrdxcat1 ~ "categorical",
+                                             agedxcat1 ~ "categorical", 
+                                             recoded_income ~ "categorical", 
+                                             newrurality ~ "categorical",
+                                             er1 ~ "categorical",
+                                             her2_model ~ "categorical",
+                                             subtype1_model ~ "categorical", 
+                                             right_left_radio ~ "categorical",
+                                             surgcat1 ~ "categorical",
+                                             yrdx1 ~ "continuous", 
+                                             agedx1 ~ "continuous"), 
+                              statistic = list(all_continuous() ~ "{mean} ({sd})"),
+                              digits = list(all_categorical() ~ c(0,1), 
+                                            all_continuous() ~ 1))%>% 
+                              bold_labels()
+
+table_race
+
+
+
+
+```
+
+
+
